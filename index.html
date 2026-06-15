@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reacta Biomedical Graph Demo</title>
+
+  <script src="https://unpkg.com/cytoscape/dist/cytoscape.min.js"></script>
+  <script src="graph-data.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #020617;
+      color: white;
+      overflow: hidden;
+    }
+
+    header {
+      padding: 16px 24px;
+      background: #0f172a;
+      border-bottom: 1px solid #334155;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 22px;
+      letter-spacing: 0.2px;
+    }
+
+    header p {
+      margin: 6px 0 0;
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    #container {
+      display: flex;
+      height: calc(100vh - 88px);
+    }
+
+    #cy {
+      flex: 1;
+      height: 100%;
+      background: radial-gradient(circle at center, #0f172a 0%, #020617 70%);
+    }
+
+    #info {
+      width: 340px;
+      padding: 18px;
+      background: #0f172a;
+      border-left: 1px solid #334155;
+      overflow-y: auto;
+    }
+
+    #info h2 {
+      font-size: 18px;
+      margin: 0 0 10px;
+      line-height: 1.25;
+      word-break: break-word;
+    }
+
+    #info p {
+      color: #cbd5e1;
+      line-height: 1.5;
+      font-size: 14px;
+      word-break: break-word;
+    }
+
+    .legend {
+      margin-top: 20px;
+      border-top: 1px solid #334155;
+      padding-top: 14px;
+    }
+
+    .legend h3 {
+      font-size: 15px;
+      margin: 0 0 10px;
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0;
+      color: #cbd5e1;
+      font-size: 13px;
+    }
+
+    .dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      display: inline-block;
+      flex: 0 0 auto;
+    }
+
+    .hint {
+      margin-top: 16px;
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+
+    button {
+      padding: 9px 12px;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: white;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    button:hover {
+      background: #1d4ed8;
+    }
+
+    input {
+      width: 100%;
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #020617;
+      color: white;
+      outline: none;
+    }
+
+    input::placeholder {
+      color: #64748b;
+    }
+
+    @media (max-width: 850px) {
+      body {
+        overflow: auto;
+      }
+
+      #container {
+        flex-direction: column;
+        height: auto;
+      }
+
+      #info {
+        width: 100%;
+        height: 300px;
+        border-left: none;
+        border-top: 1px solid #334155;
+      }
+
+      #cy {
+        height: 620px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>Reacta Biomedical Knowledge Graph Sample</h1>
+    <p>
+      A small public sample showing drug interactions, categories, proteins, enzymes,
+      ATC classes, pathways, transporters, and affected organisms.
+    </p>
+  </header>
+
+  <div id="container">
+    <div id="cy"></div>
+
+    <aside id="info">
+      <h2>Reacta Graph Demo</h2>
+      <p>
+        Click a node or relationship to view details. This page shows a small graph sample only,
+        not the full Neo4j database.
+      </p>
+
+      <input id="searchBox" type="text" placeholder="Search visible node names..." />
+
+      <div class="controls">
+        <button onclick="cy.fit(undefined, 40)">Fit graph</button>
+        <button onclick="resetHighlight()">Reset search</button>
+      </div>
+
+      <div class="legend">
+        <h3>Legend</h3>
+        <div class="legend-row"><span class="dot" style="background:#16a34a"></span> Drug</div>
+        <div class="legend-row"><span class="dot" style="background:#7c3aed"></span> Protein</div>
+        <div class="legend-row"><span class="dot" style="background:#ea580c"></span> Category</div>
+        <div class="legend-row"><span class="dot" style="background:#dc2626"></span> ATC</div>
+        <div class="legend-row"><span class="dot" style="background:#0891b2"></span> Pathway</div>
+        <div class="legend-row"><span class="dot" style="background:#ca8a04"></span> Organism</div>
+      </div>
+
+      <div class="hint">
+        Drag nodes, zoom with the mouse wheel or trackpad, and move around the graph.
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const typeColors = {
+      "Drug": "#16a34a",
+      "Protein": "#7c3aed",
+      "Category": "#ea580c",
+      "ATC": "#dc2626",
+      "Pathway": "#0891b2",
+      "Organism": "#ca8a04"
+    };
+
+    const cy = cytoscape({
+      container: document.getElementById("cy"),
+      elements: graphElements,
+
+      style: [
+        {
+          selector: "node",
+          style: {
+            "label": "data(label)",
+            "text-valign": "center",
+            "text-halign": "center",
+            "color": "#ffffff",
+            "font-size": "9px",
+            "font-weight": "bold",
+            "text-wrap": "wrap",
+            "text-max-width": "100px",
+            "background-color": ele => typeColors[ele.data("type")] || "#2563eb",
+            "width": "84px",
+            "height": "84px",
+            "border-width": 2,
+            "border-color": "#e5e7eb"
+          }
+        },
+        {
+          selector: "edge",
+          style: {
+            "label": "data(label)",
+            "curve-style": "bezier",
+            "target-arrow-shape": "triangle",
+            "target-arrow-color": "#94a3b8",
+            "line-color": "#94a3b8",
+            "width": 2,
+            "font-size": "8px",
+            "color": "#e5e7eb",
+            "text-rotation": "autorotate",
+            "text-background-color": "#020617",
+            "text-background-opacity": 0.85,
+            "text-background-padding": "3px"
+          }
+        },
+        {
+          selector: ".faded",
+          style: {
+            "opacity": 0.18
+          }
+        },
+        {
+          selector: ".highlighted",
+          style: {
+            "border-width": 5,
+            "border-color": "#facc15",
+            "line-color": "#facc15",
+            "target-arrow-color": "#facc15",
+            "opacity": 1
+          }
+        },
+        {
+          selector: ":selected",
+          style: {
+            "border-width": 5,
+            "border-color": "#facc15",
+            "line-color": "#facc15",
+            "target-arrow-color": "#facc15"
+          }
+        }
+      ],
+
+      layout: {
+        name: "cose",
+        animate: true,
+        padding: 50,
+        nodeRepulsion: 9500,
+        idealEdgeLength: 145
+      },
+
+      wheelSensitivity: 0.2
+    });
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function showDefaultInfo() {
+      document.getElementById("info").innerHTML = `
+        <h2>Reacta Graph Demo</h2>
+        <p>
+          Click a node or relationship to view details. This page shows a small graph sample only,
+          not the full Neo4j database.
+        </p>
+
+        <input id="searchBox" type="text" placeholder="Search visible node names..." />
+
+        <div class="controls">
+          <button onclick="cy.fit(undefined, 40)">Fit graph</button>
+          <button onclick="resetHighlight()">Reset search</button>
+        </div>
+
+        <div class="legend">
+          <h3>Legend</h3>
+          <div class="legend-row"><span class="dot" style="background:#16a34a"></span> Drug</div>
+          <div class="legend-row"><span class="dot" style="background:#7c3aed"></span> Protein</div>
+          <div class="legend-row"><span class="dot" style="background:#ea580c"></span> Category</div>
+          <div class="legend-row"><span class="dot" style="background:#dc2626"></span> ATC</div>
+          <div class="legend-row"><span class="dot" style="background:#0891b2"></span> Pathway</div>
+          <div class="legend-row"><span class="dot" style="background:#ca8a04"></span> Organism</div>
+        </div>
+
+        <div class="hint">
+          Drag nodes, zoom with the mouse wheel or trackpad, and move around the graph.
+        </div>
+      `;
+      attachSearch();
+    }
+
+    function resetHighlight() {
+      cy.elements().removeClass("faded highlighted");
+      const input = document.getElementById("searchBox");
+      if (input) input.value = "";
+      cy.fit(undefined, 40);
+    }
+
+    function attachSearch() {
+      const searchBox = document.getElementById("searchBox");
+      if (!searchBox) return;
+
+      searchBox.addEventListener("input", function() {
+        const q = this.value.trim().toLowerCase();
+        cy.elements().removeClass("faded highlighted");
+
+        if (!q) return;
+
+        const matches = cy.nodes().filter(node =>
+          String(node.data("label")).toLowerCase().includes(q)
+        );
+
+        cy.elements().addClass("faded");
+        matches.addClass("highlighted").removeClass("faded");
+        matches.connectedEdges().addClass("highlighted").removeClass("faded");
+        matches.neighborhood().addClass("highlighted").removeClass("faded");
+
+        if (matches.length > 0) {
+          cy.fit(matches.closedNeighborhood(), 60);
+        }
+      });
+    }
+
+    cy.on("tap", "node", function(evt) {
+      const node = evt.target;
+      document.getElementById("info").innerHTML = `
+        <h2>${escapeHtml(node.data("label"))}</h2>
+        <p><strong>Type:</strong> ${escapeHtml(node.data("type"))}</p>
+        <p>This node is part of the Reacta biomedical graph sample.</p>
+        <div class="controls">
+          <button onclick="cy.fit(undefined, 40)">Fit graph</button>
+          <button onclick="showDefaultInfo()">Back to legend</button>
+        </div>
+        <div class="hint">Only selected sample fields are shown. The full Neo4j database is not included.</div>
+      `;
+    });
+
+    cy.on("tap", "edge", function(evt) {
+      const edge = evt.target;
+      const source = cy.getElementById(edge.data("source")).data("label");
+      const target = cy.getElementById(edge.data("target")).data("label");
+
+      document.getElementById("info").innerHTML = `
+        <h2>${escapeHtml(edge.data("label"))}</h2>
+        <p><strong>From:</strong> ${escapeHtml(source)}</p>
+        <p><strong>To:</strong> ${escapeHtml(target)}</p>
+        <p>This relationship shows one example connection from the Reacta biomedical graph sample.</p>
+        <div class="controls">
+          <button onclick="cy.fit(undefined, 40)">Fit graph</button>
+          <button onclick="showDefaultInfo()">Back to legend</button>
+        </div>
+      `;
+    });
+
+    cy.on("tap", function(evt) {
+      if (evt.target === cy) {
+        cy.elements().unselect();
+      }
+    });
+
+    attachSearch();
+    cy.fit(undefined, 40);
+  </script>
+</body>
+</html>
